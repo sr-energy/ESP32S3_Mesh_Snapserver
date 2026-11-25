@@ -172,6 +172,7 @@
   <option value="0">ESP (master)</option>
   <option value="1">External (ESP is slave)</option>
 </select>
+<div id="i2s_mclk_row"><label for="pin_i2s_mclk" id="pin_i2s_mclk_label">I2S MCLK (to ADC SCKI, 12.288 MHz)</label><select id="pin_i2s_mclk"></select></div>
 <div class="row">
   <div id="status_led_row"><label for="pin_status_led">Status LED (WS2812 data)</label><select id="pin_status_led"></select></div>
   <div id="power_button_row"><label for="pin_power_button">Power button (to GND)</label><select id="pin_power_button"></select></div>
@@ -271,6 +272,7 @@ const DE = {
   'I2S clock (BCLK/LRCLK)': 'I2S-Takt (BCLK/LRCLK)',
   'ESP (master)': 'ESP (Master)',
   'External (ESP is slave)': 'Extern (ESP als Slave)',
+  'I2S MCLK (to ADC SCKI, 12.288 MHz)': 'I2S MCLK (zum ADC, SCKI, 12,288 MHz)',
   'Complexity (0-10)': 'Komplexität (0–10)',
   'Save': 'Speichern',
   'Factory Reset': 'Werkseinstellungen',
@@ -501,6 +503,7 @@ async function loadConfig() {
   $('role').value = String(cfg.role);
   $('source_mode').value = String(cfg.source_mode);
   $('local_input_threshold_db').value = cfg.local_input_threshold_db;
+  if (cfg.buffer_ms_max) $('buffer_ms').max = cfg.buffer_ms_max;
   $('buffer_ms').value = cfg.buffer_ms;
   $('usb_audio').checked = !!cfg.usb_audio;
   // Only on the device's own page: through the server's list it would
@@ -564,6 +567,7 @@ async function loadConfig() {
     pin_i2s_dout: cfg.pins.i2s_dout,
     pin_status_led: cfg.pins.status_led,
     pin_power_button: cfg.pins.power_button || 0,
+    pin_i2s_mclk: cfg.pins.i2s_mclk || 0,
     pot_volume_gpio: cfg.pot_volume_gpio,
     pot_delay_gpio: cfg.pot_delay_gpio,
   });
@@ -581,6 +585,7 @@ const PIN_FIELDS = [
   { id: 'pin_i2s_dout' },
   { id: 'pin_status_led', optional: true },
   { id: 'pin_power_button', optional: true, rtc: true },
+  { id: 'pin_i2s_mclk', optional: true },
   { id: 'pot_volume_gpio', optional: true, adc: true },
   { id: 'pot_delay_gpio', optional: true, adc: true },
 ];
@@ -622,6 +627,15 @@ function fillPinSelects(values) {
     sel.value = String(selected);
   }
   updatePotFieldsEnabled();
+  updateMclkEnabled();
+}
+
+/* MCLK comes from the ESP's own clock, so only as I2S master. */
+function updateMclkEnabled() {
+  const slave = $('pin_i2s_slave').value === '1';
+  if (slave) $('pin_i2s_mclk').value = '0';
+  $('pin_i2s_mclk').disabled = slave;
+  $('pin_i2s_mclk_label').classList.toggle('disabled', slave);
 }
 
 function updatePotFieldsEnabled() {
@@ -753,6 +767,7 @@ $('crossover_enabled').addEventListener('change', updateCrossoverFieldsEnabled);
 $('comp_enable').addEventListener('change', updateCompFieldsEnabled);
 
 $('role').addEventListener('change', updateRoleFieldsEnabled);
+$('pin_i2s_slave').addEventListener('change', () => fillPinSelects(currentPins()));
 
 for (const f of PIN_FIELDS) {
   $(f.id).addEventListener('change', () => fillPinSelects(currentPins()));
@@ -768,7 +783,7 @@ $('pin_preset').addEventListener('change', () => {
   $('pin_i2s_slave').value = '0';
   const values = Object.assign(currentPins(), preset);
   const presetPins = Object.values(preset);
-  for (const id of ['pin_status_led', 'pin_power_button', 'pot_volume_gpio', 'pot_delay_gpio']) {
+  for (const id of ['pin_status_led', 'pin_power_button', 'pin_i2s_mclk', 'pot_volume_gpio', 'pot_delay_gpio']) {
     if (presetPins.includes(values[id])) values[id] = 0;
   }
   fillPinSelects(values);
@@ -810,6 +825,7 @@ $('save').addEventListener('click', async () => {
       status_led: Number($('pin_status_led').value),
       i2s_slave: Number($('pin_i2s_slave').value),
       power_button: Number($('pin_power_button').value),
+      i2s_mclk: Number($('pin_i2s_mclk').value),
     },
     pot_volume_gpio: Number($('pot_volume_gpio').value),
     pot_delay_gpio: Number($('pot_delay_gpio').value),

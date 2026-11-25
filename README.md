@@ -5,7 +5,7 @@
 
 # ESP32-S3 Mesh Snapserver
 
-**Stand:** 2026-11-08 · **English:** [README.en.md](README.en.md)
+**Stand:** 2026-11-25 · **English:** [README.en.md](README.en.md)
 
 Mehrere Lautsprecher spielen synchron dieselbe Musik, ohne Router, PC oder Kabel dazwischen. Die ESP32-S3 bauen sich
 ihr eigenes Funknetz (ESP-Mesh-Lite) und reichen das Signal von Gerät zu Gerät weiter.
@@ -32,11 +32,13 @@ Alle Geräte haben dieselbe Firmware. Eins ist der **Server**, alle anderen sind
 Firmware und App liegen unter [Releases](https://github.com/sr-energy/ESP32S3_Mesh_Snapserver/releases).
 Geflasht wird aus dem Browser.
 
-**Benötigt:** je Standort ein ESP32-S3 mit mindestens 4 MB Flash und **Octal-PSRAM** (z. B. N16R8), ein Datenkabel,
-Chrome oder Edge. Für die App ein Android-Handy.
+**Benötigt:** je Standort ein ESP32-S3 mit mindestens 4 MB Flash und PSRAM (z. B. N16R8), ein Datenkabel, Chrome
+oder Edge. Für die App ein Android-Handy.
+
+Für Boards mit 2 MB PSRAM (z. B. N8R2) gibt es eine eigene Variante, siehe [Hardware](#hardware).
 
 1. **[Flash-Seite](https://sr-energy.github.io/ESP32S3_Mesh_Snapserver/)** öffnen, Board an der Buchse „USB“
-   anschließen, **Installieren**, „USB JTAG/serial debug unit“ wählen.
+   anschließen, **Installieren** (bei N8R2 **Installieren (N8R2)**), „USB JTAG/serial debug unit“ wählen.
    **Bei Updates „Erase device“ nicht anhaken**, sonst sind die Einstellungen weg.
 2. Mit dem WLAN **`ESP32_provisioning_…`** verbinden, **http://192.168.5.1/** öffnen, Rolle, Mesh-Name und Passwort
    eintragen, **Save**. Erst den Server, dann die Clients.
@@ -50,13 +52,16 @@ mit [esptool](https://github.com/espressif/esptool/releases):
 ```bash
 esptool --chip esp32s3 --before usb_reset write_flash 0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 snapmesh-app.bin 0x3d0000 ota_data_initial.bin
 ```
+Bei N8R2 `bootloader-n8r2.bin` und `snapmesh-app-n8r2.bin` statt `bootloader.bin` und `snapmesh-app.bin`.
 
 ---
 
 ## Hardware
 
 Geeignet ist jeder ESP32-S3 mit mindestens 4 MB
-Flash, Octal-PSRAM und USB-Serial/JTAG.
+Flash, PSRAM und USB-Serial/JTAG.
+Mit 8 MB PSRAM oder mehr (z. B. N16R8, N8R8) die normale Firmware, mit 2 MB (N8R2) die Variante N8R2. Dort geht der
+Buffer nur bis 5 s. Welches PSRAM drauf ist, zeigt `esptool --chip esp32s3 flash_id` in der Zeile `Features`.
 Ich nutze die billigsten Clone (beim schnellen Ali < 5€), bislang recht zufrieden.
 
 | GPIO | Funktion |
@@ -91,7 +96,7 @@ Gehäuse zum Drucken (FreeCAD, 3MF) in [`mechanics/housing/`](mechanics/housing/
 
 | Teil | Typ |
 |---|---|
-| ESP32-S3-Board | ≥ 4 MB Flash, Octal-PSRAM, z. B. YD-ESP32-S3 N16R8 |
+| ESP32-S3-Board | ≥ 4 MB Flash, PSRAM, z. B. YD-ESP32-S3 N16R8 |
 | DAC | PCM5102A mit Klinke |
 | Lademodul | TP4056-Modul mit Schutz (DW01), Last an OUT+/OUT− |
 | Akku | 18650 Li-Ion |
@@ -182,6 +187,8 @@ Strapping-Pins). Startet das Gerät mit einer neuen Belegung dreimal nicht, fäl
 * **I2S:** BCLK, LRCLK, DIN (vom Bluetooth-Modul oder ADC) und DOUT (zum DAC).
 * **I2S-Takt:** Normal erzeugt der ESP BCLK und LRCLK. Gibt ein anderes Gerät den Takt vor, z. B. ein DSP wie der
   ADAU1701, auf **Extern** stellen. Ohne diesen Takt bleibt es still.
+* **I2S-MCLK (optional):** 12,288 MHz für einen ADC ohne eigenen Takt, z. B. den PCM1808 (an SCK). Nur wenn der ESP
+  den Takt erzeugt.
 * **Status-LED:** Datenleitung der WS2812.
 * **Ein/Aus-Taster:** von einem GPIO (1–21) gegen GND, ohne weitere Bauteile. 2 s halten = aus (Deep Sleep),
   1 s halten = an. Nur der ESP schläft, DAC und Verstärker am Akku ziehen weiter Strom.

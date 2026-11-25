@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "device_config.h"
@@ -704,7 +705,9 @@ esp_err_t audio_i2s_start(void)
             I2S_SLOT_MODE_STEREO),
 
         .gpio_cfg = {
-            .mclk = I2S_GPIO_UNUSED,
+            /* 256 x fs = 12.288 MHz (I2S_STD_CLK_DEFAULT_CONFIG), for an
+             * ADC without its own clock (PCM1808 SCKI). Master only. */
+            .mclk = (!s_i2s_slave && pins.i2s_mclk != 0U) ? pins.i2s_mclk : I2S_GPIO_UNUSED,
             .bclk = pins.i2s_bclk,
             .ws = pins.i2s_lrclk,
             .dout = pins.i2s_dout,
@@ -787,14 +790,19 @@ esp_err_t audio_i2s_start(void)
     s_timeline_drift_avg_us = 0.0f;
     s_started = true;
 
+    char mclk_text[32] = "no MCLK";
+    if (!s_i2s_slave && pins.i2s_mclk != 0U) {
+        snprintf(mclk_text, sizeof(mclk_text), "MCLK=%d (12.288 MHz)", pins.i2s_mclk);
+    }
     ESP_LOGI(TAG,
              "I2S full duplex ready: %s, 48 kHz, 16-bit data in 32-bit slots, stereo, "
-             "BCLK=%d LRCLK=%d DIN=%d DOUT=%d, no MCLK",
+             "BCLK=%d LRCLK=%d DIN=%d DOUT=%d, %s",
              s_i2s_slave ? "slave (clock from an external master)" : "master",
              pins.i2s_bclk,
              pins.i2s_lrclk,
              pins.i2s_din,
-             pins.i2s_dout);
+             pins.i2s_dout,
+             mclk_text);
     ESP_LOGI(TAG,
              "Local LR4 crossover ready: %.1f Hz, sub=%s, wideband=%s",
              (double)AUDIO_CROSSOVER_FREQUENCY_HZ,

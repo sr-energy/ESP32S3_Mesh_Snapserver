@@ -234,6 +234,7 @@ static cJSON *build_config_json(void)
 
     cJSON_AddNumberToObject(root, "role", cfg.role);
     cJSON_AddNumberToObject(root, "buffer_ms", cfg.buffer_ms);
+    cJSON_AddNumberToObject(root, "buffer_ms_max", DEVICE_CONFIG_BUFFER_MAX_MS);
     cJSON_AddNumberToObject(root, "delay_trim_ms", cfg.delay_trim_ms);
     cJSON_AddNumberToObject(root, "source_mode", cfg.source_mode);
     cJSON_AddNumberToObject(root, "local_input_threshold_db", cfg.local_input_threshold_db);
@@ -268,6 +269,7 @@ static cJSON *build_config_json(void)
     cJSON_AddNumberToObject(pin_obj, "status_led", pins.status_led);
     cJSON_AddNumberToObject(pin_obj, "i2s_slave", pins.i2s_slave);
     cJSON_AddNumberToObject(pin_obj, "power_button", pins.power_button);
+    cJSON_AddNumberToObject(pin_obj, "i2s_mclk", pins.i2s_mclk);
 #if CONFIG_SNAPSERVER_STATUS_LED_ENABLE
     cJSON_AddBoolToObject(root, "status_led_supported", true);
 #else
@@ -483,6 +485,7 @@ static esp_err_t apply_config_json(const cJSON *root, bool *reboot, const char *
         if (parse_number_field(pin_obj, "status_led", &num)) next_pins.status_led = (uint8_t)num;
         if (parse_number_field(pin_obj, "i2s_slave", &num)) next_pins.i2s_slave = (num != 0) ? 1U : 0U;
         if (parse_number_field(pin_obj, "power_button", &num)) next_pins.power_button = (uint8_t)num;
+        if (parse_number_field(pin_obj, "i2s_mclk", &num)) next_pins.i2s_mclk = (uint8_t)num;
     }
 
     /*

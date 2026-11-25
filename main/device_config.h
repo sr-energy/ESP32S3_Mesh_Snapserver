@@ -10,6 +10,8 @@
  */
 #pragma once
 
+#include "sdkconfig.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
@@ -38,9 +40,15 @@ extern "C" {
  * output delay line has to reserve so the trim stays adjustable at runtime. */
 #define DEVICE_CONFIG_DELAY_TRIM_MAX_MS 2000
 
-/* Range of buffer_ms. Clients size their ring for the maximum. */
+/* Range of buffer_ms. Clients size their ring for the maximum: twice the
+ * maximum at 96 B/ms, 1.92 MB at 10 s. Quad PSRAM on the S3 means 2 MB in
+ * total (N8R2), so that build caps the buffer at 5 s, a 960 kB ring. */
 #define DEVICE_CONFIG_BUFFER_MIN_MS 200U
+#if CONFIG_SPIRAM_MODE_QUAD
+#define DEVICE_CONFIG_BUFFER_MAX_MS 5000U
+#else
 #define DEVICE_CONFIG_BUFFER_MAX_MS 10000U
+#endif
 
 typedef struct {
     uint32_t version;
@@ -173,6 +181,12 @@ typedef struct {
  * must be an RTC pin (pinmap_is_rtc()), the only ones that can wake the
  * chip. The last reserved byte before, so older blobs read as "none".
  *
+ * i2s_mclk outputs the master clock, 256 x fs = 12.288 MHz, for an ADC
+ * that needs one (PCM1808: SCKI); 0 means none. Only with the ESP as
+ * master: as slave it has no clock to derive MCLK from. Added after
+ * power_button; a blob stored before it is DEVICE_PINS_V1_SIZE bytes long
+ * and loads with no MCLK.
+ *
  * trial_boots is bookkeeping, not configuration: a save that changes any
  * pin (or the I2S role) sets it to 1, every boot that loads it counts it
  * up, and device_config_confirm_pins() clears it once the device came up.
@@ -188,7 +202,10 @@ typedef struct {
     uint8_t trial_boots;
     uint8_t i2s_slave;
     uint8_t power_button;
+    uint8_t i2s_mclk;
 } device_pins_t;
+
+#define DEVICE_PINS_V1_SIZE 8U
 
 #define DEVICE_PINS_TRIAL_BOOTS_MAX 3U
 

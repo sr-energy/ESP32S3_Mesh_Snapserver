@@ -30,10 +30,14 @@ jobs:
           fetch-depth: 0
 
       # No sdkconfig in the repo: sdkconfig.defaults is the whole config.
+      # The N8R2 variant (quad PSRAM, 2 MB) adds sdkconfig.n8r2 on top and
+      # builds into build_n8r2. Its bootloader differs, partition table and
+      # otadata do not.
       # The merged image fills 0x9000-0xFFFF (NVS, PHY data) with 0xFF, so
       # it is for fresh installs only; updates write the four parts.
       # The action runs `command` inside single quotes (and sets git's
-      # safe.directory itself), so it must not contain any. ESP-IDF's own
+      # safe.directory itself), so it must not contain any; double quotes
+      # keep the ; in SDKCONFIG_DEFAULTS from ending the command. ESP-IDF's own
       # licence files only exist inside that container, so they are copied
       # out here for the third-party notice.
       - name: Build
@@ -43,7 +47,10 @@ jobs:
           target: esp32s3
           command: >-
             idf.py build &&
-            cd build &&
+            idf.py -B build_n8r2 -D SDKCONFIG=build_n8r2/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.n8r2" build &&
+            cd build_n8r2 &&
+            esptool.py --chip esp32s3 merge_bin -o snapmesh-full.bin @flash_args &&
+            cd ../build &&
             esptool.py --chip esp32s3 merge_bin -o snapmesh-full.bin @flash_args &&
             mkdir -p licenses &&
             cp "$IDF_PATH/LICENSE" licenses/esp-idf-LICENSE &&
@@ -57,6 +64,9 @@ jobs:
           cp build/ota_data_initial.bin dist/
           cp build/esp32_s3_mini_snapserver.bin dist/snapmesh-app.bin
           cp build/snapmesh-full.bin dist/
+          cp build_n8r2/bootloader/bootloader.bin dist/bootloader-n8r2.bin
+          cp build_n8r2/esp32_s3_mini_snapserver.bin dist/snapmesh-app-n8r2.bin
+          cp build_n8r2/snapmesh-full.bin dist/snapmesh-full-n8r2.bin
           tools/collect_licenses.sh > dist/THIRD_PARTY_LICENSES.txt
           ls -l dist
 
@@ -165,6 +175,8 @@ jobs:
           ```
           `snapmesh-full.bin` ist ein Gesamt-Image ab `0x0` nur für eine Neuinstallation – es überschreibt die gespeicherten Einstellungen.
 
+          **Boards mit 2 MB PSRAM (N8R2):** `bootloader-n8r2.bin` und `snapmesh-app-n8r2.bin` statt `bootloader.bin` und `snapmesh-app.bin`, Gesamt-Image `snapmesh-full-n8r2.bin`. Im Browser der Knopf „Installieren (N8R2)“.
+
           **App:** `SnapAnnounce-*.apk` herunterladen und installieren („Unbekannte Apps installieren“ erlauben).
           EOF
           } > "$RUNNER_TEMP/notes.md"
@@ -201,7 +213,11 @@ jobs:
           mkdir site
           sed "s/__VERSION__/$VERSION/g" flasher/index.html > site/index.html
           sed "s/__VERSION__/$VERSION/g" flasher/manifest.template.json > site/manifest.json
+          sed -e "s/__VERSION__/$VERSION/g" -e 's/"bootloader.bin"/"bootloader-n8r2.bin"/' \
+              -e 's/"snapmesh-app.bin"/"snapmesh-app-n8r2.bin"/' -e 's/Snapserver"/Snapserver N8R2"/' \
+              flasher/manifest.template.json > site/manifest-n8r2.json
           cp dist/bootloader.bin dist/partition-table.bin dist/snapmesh-app.bin dist/ota_data_initial.bin site/
+          cp dist/bootloader-n8r2.bin dist/snapmesh-app-n8r2.bin site/
           ls -l site
 
       - uses: actions/upload-pages-artifact@v3

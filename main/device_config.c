@@ -104,12 +104,17 @@ static bool pin_taken(const device_pins_t *pins, uint8_t gpio)
     }
     return gpio == pins->i2s_bclk || gpio == pins->i2s_lrclk ||
            gpio == pins->i2s_din || gpio == pins->i2s_dout ||
-           gpio == pins->status_led || gpio == pins->power_button;
+           gpio == pins->status_led || gpio == pins->power_button ||
+           gpio == pins->i2s_mclk;
 }
 
 static bool pins_valid(const device_pins_t *pins)
 {
     if (pins->i2s_slave > 1U) {
+        return false;
+    }
+    /* MCLK is derived from the ESP's own clock, so only as master. */
+    if (pins->i2s_mclk != 0U && pins->i2s_slave != 0U) {
         return false;
     }
     /* The button has to be able to wake the chip from deep sleep. */
@@ -118,11 +123,12 @@ static bool pins_valid(const device_pins_t *pins)
     }
     const uint8_t used[] = {
         pins->i2s_bclk, pins->i2s_lrclk, pins->i2s_din, pins->i2s_dout,
-        pins->status_led, pins->power_button,
+        pins->status_led, pins->power_button, pins->i2s_mclk,
     };
     const size_t count = sizeof(used) / sizeof(used[0]);
-    /* The LED and the button, the last two entries, may be left unassigned. */
-    const size_t first_optional = count - 2U;
+    /* The LED, the button and MCLK, the last three entries, may be left
+     * unassigned. */
+    const size_t first_optional = count - 3U;
     for (size_t i = 0; i < count; ++i) {
         if (used[i] == 0U && i >= first_optional) {
             continue;
@@ -147,7 +153,7 @@ static bool pins_differ(const device_pins_t *a, const device_pins_t *b)
     return a->i2s_bclk != b->i2s_bclk || a->i2s_lrclk != b->i2s_lrclk ||
            a->i2s_din != b->i2s_din || a->i2s_dout != b->i2s_dout ||
            a->status_led != b->status_led || a->i2s_slave != b->i2s_slave ||
-           a->power_button != b->power_button;
+           a->power_button != b->power_button || a->i2s_mclk != b->i2s_mclk;
 }
 
 static esp_err_t write_pins_blob(const device_pins_t *pins)
@@ -354,7 +360,7 @@ esp_err_t device_config_load(void)
 
     /* Optional in the same way: missing means "the pins this firmware
      * always had". */
-    device_pins_t pins;
+    device_pins_t pins = { 0 };
     size_t pins_len = sizeof(pins);
     const esp_err_t pins_result = nvs_get_blob(handle, DEVICE_PINS_NVS_KEY, &pins, &pins_len);
 
@@ -365,7 +371,9 @@ esp_err_t device_config_load(void)
     load_volume_blob(handle, DEVICE_SVOL_NVS_KEY, &stream_volume);
     nvs_close(handle);
 
-    if (pins_result != ESP_OK || pins_len != sizeof(pins) || !pins_valid(&pins)) {
+    /* A shorter blob from before i2s_mclk leaves it at 0, no MCLK. */
+    const bool pins_len_ok = pins_len == sizeof(pins) || pins_len == DEVICE_PINS_V1_SIZE;
+    if (pins_result != ESP_OK || !pins_len_ok || !pins_valid(&pins)) {
         if (pins_result != ESP_ERR_NVS_NOT_FOUND) {
             ESP_LOGW(TAG, "Stored pin assignment unusable, using defaults");
         }

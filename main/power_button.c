@@ -115,6 +115,7 @@ static void switch_off(void)
     if (s_pins.i2s_slave == 0U) {
         hold_low(s_pins.i2s_bclk);
         hold_low(s_pins.i2s_lrclk);
+        hold_low(s_pins.i2s_mclk);
     }
     hold_low(s_pins.status_led);
 #if SOC_GPIO_SUPPORT_HOLD_IO_IN_DSLP && !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP

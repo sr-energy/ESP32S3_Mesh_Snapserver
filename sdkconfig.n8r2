@@ -1,0 +1,7 @@
+# Overrides for boards with quad PSRAM (ESP32-S3R2, e.g. N8R2), on top of
+# sdkconfig.defaults. Build:
+#   idf.py -B build_n8r2 -D SDKCONFIG=build_n8r2/sdkconfig \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.n8r2" build
+# The buffer maximum drops to 5 s with it, see device_config.h.
+# CONFIG_SPIRAM_MODE_OCT is not set
+CONFIG_SPIRAM_MODE_QUAD=y
