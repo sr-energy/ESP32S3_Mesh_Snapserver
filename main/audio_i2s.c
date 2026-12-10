@@ -651,57 +651,82 @@ void audio_i2s_set_user_volume(uint8_t percent, bool muted)
     portEXIT_CRITICAL(&s_dsp_lock);
 }
 
-static void pcm5122_try_init_i2c(void)
+typedef struct {
+    const char *name;
+    uint8_t addr;
+    const uint8_t (*seq)[2];
+    size_t seq_len;
+} dac_i2c_driver_t;
+
+/* TI PCM5122: exit standby, PLL ref = BCLK, ignore missing MCLK, 16-bit I2S, 0 dB, unmute */
+static const uint8_t s_pcm5122_init_seq[][2] = {
+    { 0x00, 0x00 }, /* Select Page 0 */
+    { 0x02, 0x00 }, /* Normal operation (exit standby/powerdown) */
+    { 0x0D, 0x10 }, /* PLL reference = BCLK */
+    { 0x25, 0x08 }, /* Ignore missing external SCK/MCLK */
+    { 0x28, 0x00 }, /* Standard I2S format, 16-bit */
+    { 0x3D, 0x30 }, /* Left digital volume = 0.0 dB */
+    { 0x3E, 0x30 }, /* Right digital volume = 0.0 dB */
+    { 0x03, 0x00 }, /* Unmute Left & Right DACs */
+};
+
+static const dac_i2c_driver_t s_dac_drivers[] = {
+    { "PCM5122", 0x4D, s_pcm5122_init_seq, sizeof(s_pcm5122_init_seq) / sizeof(s_pcm5122_init_seq[0]) },
+    { "PCM5122", 0x4C, s_pcm5122_init_seq, sizeof(s_pcm5122_init_seq) / sizeof(s_pcm5122_init_seq[0]) },
+    /* Future DACs (e.g., TLV320AIC3204 at 0x18) just add a new entry here */
+};
+
+static void dac_try_init_i2c(const device_pins_t *pins)
 {
-    /* Sonocotta HiFi-ESP32S3 Plus: SDA=42, SCL=41 (Rev H1+); swapped on Rev H */
+    if (pins->i2c_sda == 0U || pins->i2c_sda > PINMAP_GPIO_MAX ||
+        pins->i2c_scl == 0U || pins->i2c_scl > PINMAP_GPIO_MAX) {
+        return;
+    }
+
     i2c_master_bus_config_t bus_cfg = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = I2C_NUM_0,
-        .scl_io_num = GPIO_NUM_41,
-        .sda_io_num = GPIO_NUM_42,
+        .scl_io_num = (gpio_num_t)pins->i2c_scl,
+        .sda_io_num = (gpio_num_t)pins->i2c_sda,
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
 
     i2c_master_bus_handle_t bus = NULL;
     if (i2c_new_master_bus(&bus_cfg, &bus) != ESP_OK) {
-        ESP_LOGW(TAG, "PCM5122 I2C bus init failed");
+        ESP_LOGW(TAG, "DAC I2C bus init failed (SDA=%u, SCL=%u)",
+                 (unsigned)pins->i2c_sda, (unsigned)pins->i2c_scl);
         return;
     }
 
-    /* Address is 0x4D on Rev H1+, 0x4C on Rev H */
-    uint8_t addr = 0x4D;
-    if (i2c_master_probe(bus, addr, 50) != ESP_OK) {
-        addr = 0x4C;
-        if (i2c_master_probe(bus, addr, 50) != ESP_OK) {
-            ESP_LOGI(TAG, "No PCM5122 found on I2C (0x4D/0x4C)");
-            i2c_del_master_bus(bus);
-            return;
+    const dac_i2c_driver_t *matched = NULL;
+    for (size_t i = 0; i < sizeof(s_dac_drivers) / sizeof(s_dac_drivers[0]); ++i) {
+        if (i2c_master_probe(bus, s_dac_drivers[i].addr, 50) == ESP_OK) {
+            matched = &s_dac_drivers[i];
+            break;
         }
+    }
+
+    if (matched == NULL) {
+        ESP_LOGI(TAG, "No known I2C DAC found on SDA=%u SCL=%u",
+                 (unsigned)pins->i2c_sda, (unsigned)pins->i2c_scl);
+        i2c_del_master_bus(bus);
+        return;
     }
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-        .device_address = addr,
+        .device_address = matched->addr,
         .scl_speed_hz = 100000,
     };
     i2c_master_dev_handle_t dev = NULL;
     if (i2c_master_bus_add_device(bus, &dev_cfg, &dev) == ESP_OK) {
-        /* Minimal Page 0 sequence: exit standby, use BCLK for PLL, 16-bit I2S, 0 dB vol, unmute */
-        const uint8_t seq[][2] = {
-            { 0x00, 0x00 }, /* Select Page 0 */
-            { 0x02, 0x00 }, /* Normal operation (exit standby/powerdown) */
-            { 0x0D, 0x10 }, /* PLL reference = BCLK */
-            { 0x25, 0x08 }, /* Ignore missing external SCK/MCLK */
-            { 0x28, 0x00 }, /* Standard I2S format, 16-bit */
-            { 0x3D, 0x30 }, /* Left digital volume = 0.0 dB */
-            { 0x3E, 0x30 }, /* Right digital volume = 0.0 dB */
-            { 0x03, 0x00 }, /* Unmute Left & Right DACs */
-        };
-        for (size_t i = 0; i < sizeof(seq) / sizeof(seq[0]); ++i) {
-            (void)i2c_master_transmit(dev, seq[i], 2, 50);
+        for (size_t i = 0; i < matched->seq_len; ++i) {
+            (void)i2c_master_transmit(dev, matched->seq[i], 2, 50);
         }
-        ESP_LOGI(TAG, "PCM5122 initialized over I2C at 0x%02X", addr);
+        ESP_LOGI(TAG, "%s initialized over I2C at 0x%02X (SDA=%u, SCL=%u)",
+                 matched->name, matched->addr,
+                 (unsigned)pins->i2c_sda, (unsigned)pins->i2c_scl);
         i2c_master_bus_rm_device(dev);
     }
     i2c_del_master_bus(bus);
@@ -870,7 +895,7 @@ esp_err_t audio_i2s_start(void)
         gpio_config(&io_conf);
         gpio_set_level((gpio_num_t)pins.dac_enable, 1);
         vTaskDelay(pdMS_TO_TICKS(10));
-        pcm5122_try_init_i2c();
+        dac_try_init_i2c(&pins);
     }
 
     return ESP_OK;
