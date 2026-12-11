@@ -187,6 +187,9 @@ start three times with a new layout, it falls back to the default.
   ADAU1701, set it to **External**. Without that clock it stays silent.
 * **I2S MCLK (optional):** 12.288 MHz for an ADC without its own clock, e.g. the PCM1808 (to SCK). Only when the ESP
   generates the clock.
+* **DAC enable (optional):** goes high at startup, e.g. XSMT on the Hifi-ESP32-Plus (GPIO 4).
+* **DAC I2C (optional):** SDA and SCL for a DAC that is set up over I2C. A PCM5122 at 0x4C or 0x4D is detected and
+  configured at startup. Presets exist for Hifi-ESP32-Plus and Home Assistant Connect AUX-2 (contributed by fhloston).
 * **Status LED:** data line of the WS2812.
 * **Power button:** from a GPIO (1–21) to GND, no other parts. Hold 2 s = off (deep sleep), hold 1 s = on. Only the
   ESP sleeps, DAC and amplifier on the battery keep drawing current.

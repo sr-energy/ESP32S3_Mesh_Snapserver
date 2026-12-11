@@ -18,9 +18,11 @@ const char *pinmap_blocked_reason(uint8_t gpio)
         return "does not exist";
     }
     /*
-     * Sampled at reset: 0 and 46 select the boot mode, 3 the JTAG source,
-     * 45 the flash supply voltage. Whatever hangs on them decides whether
-     * the next boot works, so none of them is offered.
+     * Sampled at reset: 0 and 46 select the boot mode, 45 the flash supply
+     * voltage. Whatever hangs on them decides whether the next boot works,
+     * so none of them is offered. 3 is a strapping pin too, but it only
+     * selects the JTAG source when the STRAP_JTAG_SEL eFuse is burnt, which
+     * it is not by default; the HA Connect AUX-2 has its DAC enable there.
      */
     if (gpio == 0U || gpio == 45U || gpio == 46U) {
         return "strapping pin";

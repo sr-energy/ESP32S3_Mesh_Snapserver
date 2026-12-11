@@ -722,12 +722,21 @@ static void dac_try_init_i2c(const device_pins_t *pins)
     };
     i2c_master_dev_handle_t dev = NULL;
     if (i2c_master_bus_add_device(bus, &dev_cfg, &dev) == ESP_OK) {
+        size_t failed = 0;
         for (size_t i = 0; i < matched->seq_len; ++i) {
-            (void)i2c_master_transmit(dev, matched->seq[i], 2, 50);
+            if (i2c_master_transmit(dev, matched->seq[i], 2, 50) != ESP_OK) {
+                ++failed;
+            }
         }
-        ESP_LOGI(TAG, "%s initialized over I2C at 0x%02X (SDA=%u, SCL=%u)",
-                 matched->name, matched->addr,
-                 (unsigned)pins->i2c_sda, (unsigned)pins->i2c_scl);
+        if (failed != 0U) {
+            ESP_LOGW(TAG, "%s at 0x%02X: %u of %u register writes failed",
+                     matched->name, matched->addr,
+                     (unsigned)failed, (unsigned)matched->seq_len);
+        } else {
+            ESP_LOGI(TAG, "%s initialized over I2C at 0x%02X (SDA=%u, SCL=%u)",
+                     matched->name, matched->addr,
+                     (unsigned)pins->i2c_sda, (unsigned)pins->i2c_scl);
+        }
         i2c_master_bus_rm_device(dev);
     }
     i2c_del_master_bus(bus);
@@ -892,7 +901,7 @@ esp_err_t audio_i2s_start(void)
              SUBWOOFER_OUTPUT_CHANNEL == PCM_CHANNEL_LEFT ? "left" : "right",
              WIDEBAND_OUTPUT_CHANNEL == PCM_CHANNEL_LEFT ? "left" : "right");
 
-    if (pins.dac_enable > 0U && pins.dac_enable <= PINMAP_GPIO_MAX) { 
+    if (pins.dac_enable > 0U && pins.dac_enable <= PINMAP_GPIO_MAX) {
         gpio_config_t io_conf = {
             .pin_bit_mask = (1ULL << pins.dac_enable),
             .mode = GPIO_MODE_OUTPUT,
@@ -903,8 +912,10 @@ esp_err_t audio_i2s_start(void)
         gpio_config(&io_conf);
         gpio_set_level((gpio_num_t)pins.dac_enable, 1);
         vTaskDelay(pdMS_TO_TICKS(10));
-        dac_try_init_i2c(&pins);
     }
+    /* Also without an enable pin: a DAC with XSMT tied high still needs
+     * its registers set. Returns at once when no I2C pins are set. */
+    dac_try_init_i2c(&pins);
 
     return ESP_OK;
 

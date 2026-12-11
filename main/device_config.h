@@ -187,6 +187,13 @@ typedef struct {
  * power_button; a blob stored before it is DEVICE_PINS_V1_SIZE bytes long
  * and loads with no MCLK.
  *
+ * dac_enable is driven high at I2S start, for a DAC that is muted or off
+ * until then (Hifi-ESP32-Plus: XSMT on GPIO 4); 0 means none. i2c_sda and
+ * i2c_scl are the control bus of a DAC that needs setting up over I2C
+ * (PCM5122); both or neither, 0 means none. Added after i2s_mclk; a blob
+ * stored before them is DEVICE_PINS_V2_SIZE bytes long and loads with
+ * none of them.
+ *
  * trial_boots is bookkeeping, not configuration: a save that changes any
  * pin (or the I2S role) sets it to 1, every boot that loads it counts it
  * up, and device_config_confirm_pins() clears it once the device came up.
@@ -209,6 +216,7 @@ typedef struct {
 } device_pins_t;
 
 #define DEVICE_PINS_V1_SIZE 8U
+#define DEVICE_PINS_V2_SIZE 9U
 
 #define DEVICE_PINS_TRIAL_BOOTS_MAX 3U
 

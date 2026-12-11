@@ -54,6 +54,10 @@ static void load_volume_blob(nvs_handle_t handle, const char *key, device_local_
 
 _Static_assert(offsetof(device_pots_t, volume_reversed) == DEVICE_POTS_V1_SIZE,
                "old knob blobs must end where the direction flags begin");
+_Static_assert(offsetof(device_pins_t, i2s_mclk) == DEVICE_PINS_V1_SIZE,
+               "old pin blobs must end where i2s_mclk begins");
+_Static_assert(offsetof(device_pins_t, dac_enable) == DEVICE_PINS_V2_SIZE,
+               "v0.6.1 pin blobs must end where dac_enable begins");
 
 static device_pots_t s_pots = {
     .volume_gpio = DEVICE_POTS_DEFAULT_VOLUME_GPIO,
@@ -379,8 +383,10 @@ esp_err_t device_config_load(void)
     load_volume_blob(handle, DEVICE_SVOL_NVS_KEY, &stream_volume);
     nvs_close(handle);
 
-    /* A shorter blob from before i2s_mclk leaves it at 0, no MCLK. */
-    const bool pins_len_ok = pins_len == sizeof(pins) || pins_len == DEVICE_PINS_V1_SIZE;
+    /* A shorter blob from before i2s_mclk or the DAC pins leaves them at 0,
+     * none. */
+    const bool pins_len_ok = pins_len == sizeof(pins) || pins_len == DEVICE_PINS_V1_SIZE ||
+                             pins_len == DEVICE_PINS_V2_SIZE;
     if (pins_result != ESP_OK || !pins_len_ok || !pins_valid(&pins)) {
         if (pins_result != ESP_ERR_NVS_NOT_FOUND) {
             ESP_LOGW(TAG, "Stored pin assignment unusable, using defaults");

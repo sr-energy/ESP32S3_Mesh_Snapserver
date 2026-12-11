@@ -189,6 +189,10 @@ Strapping-Pins). Startet das Gerät mit einer neuen Belegung dreimal nicht, fäl
   ADAU1701, auf **Extern** stellen. Ohne diesen Takt bleibt es still.
 * **I2S-MCLK (optional):** 12,288 MHz für einen ADC ohne eigenen Takt, z. B. den PCM1808 (an SCK). Nur wenn der ESP
   den Takt erzeugt.
+* **DAC-Freigabe (optional):** geht beim Start auf High, z. B. XSMT beim Hifi-ESP32-Plus (GPIO 4).
+* **DAC-I2C (optional):** SDA und SCL für einen DAC, der über I2C eingerichtet wird. Ein PCM5122 an 0x4C oder 0x4D wird
+  beim Start erkannt und eingestellt. Vorlagen gibt es für Hifi-ESP32-Plus und Home Assistant Connect AUX-2
+  (Beitrag von fhloston).
 * **Status-LED:** Datenleitung der WS2812.
 * **Ein/Aus-Taster:** von einem GPIO (1–21) gegen GND, ohne weitere Bauteile. 2 s halten = aus (Deep Sleep),
   1 s halten = an. Nur der ESP schläft, DAC und Verstärker am Akku ziehen weiter Strom.
