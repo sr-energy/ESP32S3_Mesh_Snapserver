@@ -105,7 +105,8 @@ static bool pin_taken(const device_pins_t *pins, uint8_t gpio)
     return gpio == pins->i2s_bclk || gpio == pins->i2s_lrclk ||
            gpio == pins->i2s_din || gpio == pins->i2s_dout ||
            gpio == pins->status_led || gpio == pins->power_button ||
-           gpio == pins->i2s_mclk;
+           gpio == pins->i2s_mclk || gpio == pins->dac_enable ||
+           gpio == pins->i2c_sda || gpio == pins->i2c_scl;
 }
 
 static bool pins_valid(const device_pins_t *pins)
@@ -117,6 +118,10 @@ static bool pins_valid(const device_pins_t *pins)
     if (pins->i2s_mclk != 0U && pins->i2s_slave != 0U) {
         return false;
     }
+    /* I2C requires both SDA and SCL, or neither. */
+    if ((pins->i2c_sda == 0U) != (pins->i2c_scl == 0U)) {
+        return false;
+    }
     /* The button has to be able to wake the chip from deep sleep. */
     if (pins->power_button != 0U && !pinmap_is_rtc(pins->power_button)) {
         return false;
@@ -124,11 +129,12 @@ static bool pins_valid(const device_pins_t *pins)
     const uint8_t used[] = {
         pins->i2s_bclk, pins->i2s_lrclk, pins->i2s_din, pins->i2s_dout,
         pins->status_led, pins->power_button, pins->i2s_mclk,
+        pins->dac_enable, pins->i2c_sda, pins->i2c_scl,
     };
     const size_t count = sizeof(used) / sizeof(used[0]);
-    /* The LED, the button and MCLK, the last three entries, may be left
-     * unassigned. */
-    const size_t first_optional = count - 3U;
+    /* The LED, the button, MCLK, the DAC enable and the I2C pins, the
+     * last six entries, may be left unassigned. */
+    const size_t first_optional = count - 6U;
     for (size_t i = 0; i < count; ++i) {
         if (used[i] == 0U && i >= first_optional) {
             continue;
@@ -153,7 +159,9 @@ static bool pins_differ(const device_pins_t *a, const device_pins_t *b)
     return a->i2s_bclk != b->i2s_bclk || a->i2s_lrclk != b->i2s_lrclk ||
            a->i2s_din != b->i2s_din || a->i2s_dout != b->i2s_dout ||
            a->status_led != b->status_led || a->i2s_slave != b->i2s_slave ||
-           a->power_button != b->power_button || a->i2s_mclk != b->i2s_mclk;
+           a->power_button != b->power_button || a->i2s_mclk != b->i2s_mclk ||
+           a->dac_enable != b->dac_enable || a->i2c_sda != b->i2c_sda ||
+           a->i2c_scl != b->i2c_scl;
 }
 
 static esp_err_t write_pins_blob(const device_pins_t *pins)

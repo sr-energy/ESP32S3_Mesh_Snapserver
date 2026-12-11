@@ -203,6 +203,9 @@ typedef struct {
     uint8_t i2s_slave;
     uint8_t power_button;
     uint8_t i2s_mclk;
+    uint8_t dac_enable;
+    uint8_t i2c_sda;
+    uint8_t i2c_scl;
 } device_pins_t;
 
 #define DEVICE_PINS_V1_SIZE 8U

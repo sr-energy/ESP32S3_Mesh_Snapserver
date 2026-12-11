@@ -22,7 +22,7 @@ const char *pinmap_blocked_reason(uint8_t gpio)
      * 45 the flash supply voltage. Whatever hangs on them decides whether
      * the next boot works, so none of them is offered.
      */
-    if (gpio == 0U || gpio == 3U || gpio == 45U || gpio == 46U) {
+    if (gpio == 0U || gpio == 45U || gpio == 46U) {
         return "strapping pin";
     }
     /* SPI flash, plus the PSRAM chip select on 26. */
