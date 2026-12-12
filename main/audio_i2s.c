@@ -35,10 +35,10 @@ static const char *TAG = "AUDIO_I2S";
 #define BUTTERWORTH4_Q2      1.3065629648763766f
 
 /*
- * Limiter before the int16 conversion, per output branch. It only acts
+ * Limiter before the output conversion, per output branch. It only acts
  * when a sample would exceed the ceiling -- a gain boost on a loud passage,
  * or a filter overshoot near full scale -- and replaces the hard clip
- * float_to_int16() would do.
+ * float_to_output() would do.
  * Instant attack (the ceiling is never crossed), exponential release:
  * slow on the sub, where a fast gain change would reshape a 40 Hz wave
  * (25 ms period) itself. Coefficients are exp(-1 / (tau * 48000)).
@@ -145,7 +145,10 @@ static bool IRAM_ATTR on_rx_overflow(i2s_chan_handle_t handle, i2s_event_data_t 
 }
 
 static int16_t s_input_stereo[MAX_FRAME_SAMPLES * AUDIO_I2S_CHANNELS];
-static int16_t s_output_stereo[MAX_FRAME_SAMPLES * OUTPUT_CHANNELS];
+/* 32-bit words to the DAC: the DSP and the volume work in float on the
+ * 16-bit scale, and rounding to 16 bit after them would throw away what
+ * the knob attenuated (at -30 dB about 11 bits were left). */
+static int32_t s_output_stereo[MAX_FRAME_SAMPLES * OUTPUT_CHANNELS];
 static int16_t s_delayed_mono[MAX_FRAME_SAMPLES];
 
 /*
@@ -446,15 +449,26 @@ static float limit_sample(float x, float *reduction, float release)
     return x * g;
 }
 
-static int16_t float_to_int16(float sample)
+/* Float on the 16-bit scale to a 32-bit I2S word (x 65536). The largest
+ * float below 2^31 is 2147483520, so anything under the bound fits. */
+static int32_t float_to_output(float sample)
 {
-    if (sample > 32767.0f) {
-        return INT16_MAX;
+    const float scaled = sample * 65536.0f;
+    if (scaled >= 2147483648.0f) {
+        return INT32_MAX;
     }
-    if (sample < -32768.0f) {
-        return INT16_MIN;
+    if (scaled <= -2147483648.0f) {
+        return INT32_MIN;
     }
-    return (int16_t)lrintf(sample);
+    return (int32_t)lrintf(scaled);
+}
+
+/* Magnitude of an output word on the 16-bit scale, for the peak meters. */
+static int16_t output_peak16(int32_t sample)
+{
+    const uint32_t magnitude = (sample < 0) ? (uint32_t)(-(int64_t)sample) : (uint32_t)sample;
+    const uint32_t top = magnitude >> 16;
+    return (top > (uint32_t)INT16_MAX) ? INT16_MAX : (int16_t)top;
 }
 
 static float biquad_process(biquad_t *filter, float input)
@@ -659,13 +673,13 @@ typedef struct {
     size_t seq_len;
 } dac_i2c_driver_t;
 
-/* TI PCM5122: exit standby, PLL ref = BCLK, ignore missing MCLK, 16-bit I2S, 0 dB, unmute */
+/* TI PCM5122: exit standby, PLL ref = BCLK, ignore missing MCLK, 32-bit I2S, 0 dB, unmute */
 static const uint8_t s_pcm5122_init_seq[][2] = {
     { 0x00, 0x00 }, /* Select Page 0 */
     { 0x02, 0x00 }, /* Normal operation (exit standby/powerdown) */
     { 0x0D, 0x10 }, /* PLL reference = BCLK */
     { 0x25, 0x08 }, /* Ignore missing external SCK/MCLK */
-    { 0x28, 0x00 }, /* Standard I2S format, 16-bit */
+    { 0x28, 0x03 }, /* Standard I2S format, 32-bit words (ALEN = 11) */
     { 0x3D, 0x30 }, /* Left digital volume = 0.0 dB */
     { 0x3E, 0x30 }, /* Right digital volume = 0.0 dB */
     { 0x03, 0x00 }, /* Unmute Left & Right DACs */
@@ -813,7 +827,12 @@ esp_err_t audio_i2s_start(void)
     };
 
     /*
-     * 16-bit audio in 32-bit slots: 48 kHz x 2 x 32 bit = 3.072 MHz BCLK.
+     * 32-bit slots: 48 kHz x 2 x 32 bit = 3.072 MHz BCLK. The output sends
+     * 32-bit data in them (see s_output_stereo), the input takes 16 bit:
+     * its sources (TinySine, PCM1808, the Opus path) carry no more. Every
+     * DAC here reads it: PCM5102A and PCM5122 take 32 bit, the ADAU1701
+     * keeps the top 24 and truncates the rest (datasheet Rev. C, p. 46),
+     * and a 16-bit-only part reads the top 16, MSB first.
      * 24-bit slots (2.304 MHz, the TinySine's own master clock) were tried
      * twice on 2026-09-24. The first trial kept MCLK at 256 x fs: bclk_div
      * 5.33 truncated to 5, LRCLK ran at 51.2 kHz and everything sounded
@@ -823,7 +842,9 @@ esp_err_t audio_i2s_start(void)
     standard_config.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
     standard_config.slot_cfg.ws_width = 32;
 
-    result = i2s_channel_init_std_mode(s_tx_channel, &standard_config);
+    i2s_std_config_t tx_config = standard_config;
+    tx_config.slot_cfg.data_bit_width = I2S_DATA_BIT_WIDTH_32BIT;
+    result = i2s_channel_init_std_mode(s_tx_channel, &tx_config);
     if (result != ESP_OK) {
         ESP_LOGE(TAG, "TX standard mode failed: %s", esp_err_to_name(result));
         goto fail;
@@ -887,7 +908,7 @@ esp_err_t audio_i2s_start(void)
         snprintf(mclk_text, sizeof(mclk_text), "MCLK=%d (12.288 MHz)", pins.i2s_mclk);
     }
     ESP_LOGI(TAG,
-             "I2S full duplex ready: %s, 48 kHz, 16-bit data in 32-bit slots, stereo, "
+             "I2S full duplex ready: %s, 48 kHz, 32-bit slots (out 32-bit, in 16-bit data), stereo, "
              "BCLK=%d LRCLK=%d DIN=%d DOUT=%d, %s",
              s_i2s_slave ? "slave (clock from an external master)" : "master",
              pins.i2s_bclk,
@@ -1212,15 +1233,15 @@ static esp_err_t apply_dsp_and_output(const int16_t *mono, size_t mono_samples)
         subwoofer = limit_sample(subwoofer, &s_limit_reduction_sub, LIMITER_RELEASE_SUB);
         wideband = limit_sample(wideband, &s_limit_reduction_wide, LIMITER_RELEASE_WIDE);
 
-        const int16_t sub_sample = float_to_int16(subwoofer);
-        const int16_t wide_sample = float_to_int16(wideband);
+        const int32_t sub_sample = float_to_output(subwoofer);
+        const int32_t wide_sample = float_to_output(wideband);
         s_output_stereo[2U * i + dsp.sub_channel] = sub_sample;
         s_output_stereo[2U * i + dsp.wideband_channel] = wide_sample;
 
         /* Folded into this loop rather than a second pass over the frame --
          * a diagnostic must not cost another 960 iterations. */
-        const int16_t abs_sub = (sub_sample < 0) ? (int16_t)(-(int32_t)sub_sample) : sub_sample;
-        const int16_t abs_wide = (wide_sample < 0) ? (int16_t)(-(int32_t)wide_sample) : wide_sample;
+        const int16_t abs_sub = output_peak16(sub_sample);
+        const int16_t abs_wide = output_peak16(wide_sample);
         int16_t *peak_sub = (dsp.sub_channel == PCM_CHANNEL_LEFT) ? &s_peak_left : &s_peak_right;
         int16_t *peak_wide = (dsp.wideband_channel == PCM_CHANNEL_LEFT) ? &s_peak_left : &s_peak_right;
         if (abs_sub > *peak_sub) {
@@ -1288,7 +1309,7 @@ static esp_err_t apply_dsp_and_output(const int16_t *mono, size_t mono_samples)
     portEXIT_CRITICAL(&s_dsp_lock);
 
     const size_t stereo_bytes =
-        mono_samples * OUTPUT_CHANNELS * sizeof(int16_t);
+        mono_samples * OUTPUT_CHANNELS * sizeof(int32_t);
     size_t bytes_written = 0;
     esp_err_t result = i2s_channel_write(
         s_tx_channel,
