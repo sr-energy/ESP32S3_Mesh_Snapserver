@@ -53,6 +53,8 @@ stehen in [docs/notizen.md](docs/notizen.md).
   Einrichtungs-AP, auch wenn der Root-Wächter ihn neu startet; Server ohne
   Clients bleibt nach acht Starts im Mesh.
 - **Board mit 4 oder 8 MB Flash.**
+- **32-Bit-Ausgang (6276799):** läuft auf BDFC mit PCM5102A (2026-12-20).
+  Offen: ADAU1701 (7788).
 
 ## Messen
 

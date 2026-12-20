@@ -3,6 +3,24 @@
 Hintergründe, Messungen und Erledigtes. Was noch zu tun ist, steht in
 [TODO.md](../TODO.md).
 
+## Neu 2026-12-20
+
+- **32-Bit-Ausgang auf BDFC (PCM5102A) geprüft.** Musik läuft, Spitzen am
+  Begrenzer bei −0,5 dBFS (30935 von 32767), Sprünge im Ausgang praktisch 0.
+  Der Gewinn gilt nur für Poti und lokale Lautstärke: Sie wirken in Float im
+  DSP. Die Lautstärke vom Server (Geräteliste, Snapcast-Apps) rechnet
+  `audio_sink.c` vorher auf die 16-Bit-Samples und rundet wieder auf 16 Bit.
+  Bewusst so gelassen, sie steht normalerweise auf 100 %, dann wird dort
+  nichts gerechnet. Gerechnet, nicht gemessen: bei −30 dB am Poti vorher
+  98 − 30 = 68 dB (rund 11 Bit), jetzt begrenzt der PCM5102A (112 dB laut
+  Datenblatt) auf 82 dB (rund 13,5 Bit).
+- **Übersteuern am Client mit USB-Quelle vom Handy.** BDFC: Kompressor
+  −20 dBFS, 3:1, Aufholen +8 dB, regelt bis 9,5 dB; der Begrenzer dahinter
+  greift in jedem 5-s-Fenster bei 27 000–390 000 Samples mit bis zu 3,3 dB.
+  Weiche aus, Gains 0 dB, Lautstärke 100 %. Abhilfe: Aufholen senken, bis
+  der Begrenzer nur selten eingreift. Ob die USB-Quelle heißer ist als
+  vorher der TinySine, ist nicht gemessen.
+
 ## Neu 2026-11-08
 
 - **Fehlstart-Zähler nur noch am Client.** Bisher wartete jedes Gerät nach
@@ -177,6 +195,33 @@ Bugs sind umgesetzt:
   - **Vorgehen, falls es angegangen wird:** erst die Hotspot-Anbindung
     am Server bauen und testen (Musik ruhig? Hotspot aus und wieder an?),
     dann cspot einbauen und Flash, RAM und Rechenzeit messen.
+  - **Neuer Stand 2026-12-20 (recherchiert, nichts gebaut): beide Wege
+    sind zu.**
+    - *cspot:* Seit Ende 2026 verweigert Spotify inoffiziellen
+      Connect-Clients den Audio-Schlüssel, Konto für Konto. Das Gerät
+      erscheint in der App und „spielt“, bleibt aber still („audio key
+      error“). Betroffen: librespot, cspot, squeezelite-esp32 (#599).
+      Keine Lösung auf Client-Seite bekannt
+      ([MuseRadio-DEMO #5](https://github.com/RASPIAUDIO/MuseRadio-DEMO/issues/5),
+      19.12.2026). Schon seit 12/2025 braucht die Anmeldung eine eigene
+      Client-ID mit Secret und ZeroConf
+      ([SpotConnect](https://github.com/philippe44/SpotConnect/blob/master/README.md),
+      [squeezelite-esp32 #557](https://github.com/sle118/squeezelite-esp32/pull/557)).
+      Ob mein Konto schon betroffen ist, ist nicht geprüft (ginge mit
+      librespot am Laptop).
+    - *Mitschnitt im Handy:* Spotify sperrt den Mitschnitt durch andere
+      Apps; die nehmen nur Stille auf. Die Sperre sitzt im nativen
+      Audio-Code (AAudio, Capture-Policy per `dlsym`), gepatchte
+      Spotify-Versionen helfen deshalb nicht mehr (getestet mit 9.1.88,
+      Android 17,
+      [morphe-spotify-capture-patches](https://github.com/aioue/morphe-spotify-capture-patches)).
+      Der Transport (Opus über UDP wie bei Durchsagen) bliebe für Apps
+      nutzbar, die den Mitschnitt erlauben.
+    - *Was bleibt:* ein Streamer mit offiziellem Spotify Connect im
+      Heim-WLAN am I2S-Eingang des Servers statt des TinySine, analog
+      über den PCM1808 oder optisch über einen S/PDIF-Empfänger mit
+      I2S-Ausgang (I2S-Takt „Extern“). Oder Spotify am PC über die
+      USB-Soundkarte.
 
 - **WLED-Anbindung (2026-10-10, `feat/wled-sync`).** Jedes Gerät fragt die
   Stationen in seinem eigenen WLAN nach `/json/info`; antwortet ein WLED,
